@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS rentbill_users (
 CREATE TABLE IF NOT EXISTS rentbill_settings (
   user_id INT NOT NULL DEFAULT 0,
   `key` VARCHAR(64) NOT NULL,
-  value VARCHAR(1024) NOT NULL,
+  value LONGTEXT NOT NULL,
   updated_at VARCHAR(19) NOT NULL,
   PRIMARY KEY (user_id, `key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS rentbill_properties (
   user_id INT NOT NULL,
   name VARCHAR(120) NOT NULL,
   address VARCHAR(255) NULL,
-  qr_code_path VARCHAR(255) NULL,
+  qr_code_path LONGTEXT NULL,
   default_electricity_price DOUBLE NOT NULL DEFAULT 1.2,
   default_water_price DOUBLE NOT NULL DEFAULT 5.0,
   created_at VARCHAR(19) NOT NULL,

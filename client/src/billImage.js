@@ -83,7 +83,7 @@ export function buildBillHtml(b) {
   html += card(`<div style="display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:800;color:#e53935;"><span>总计</span><span>${yuanPlain(b.total_amount_cents)}</span></div>`);
   if (b.remark) html += card(`<div style="font-size:15px;color:#111;line-height:1.65;word-break:break-word;">备注：${esc(b.remark)}</div>`);
   if (b.bill_type !== 'payable') {
-    html += card(`<img src="${esc(b.qr_code_path || '/uploads/placeholder-qr.png')}" crossorigin="anonymous" style="width:140px;height:140px;object-fit:contain;display:block;background:#fff;" /><div style="font-size:15px;color:#111;margin-top:12px;line-height:1.6;">长按识别二维码，完成支付</div>`);
+    html += card(`<img src="${esc(b.qr_code_path || '/assets/placeholder-qr.png')}" crossorigin="anonymous" style="width:140px;height:140px;object-fit:contain;display:block;background:#fff;" /><div style="font-size:15px;color:#111;margin-top:12px;line-height:1.6;">长按识别二维码，完成支付</div>`);
   }
   return `<div style="width:360px;background:#f5f5f5;padding:12px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',sans-serif;-webkit-font-smoothing:antialiased;">${html}</div>`;
 }

@@ -37,8 +37,8 @@ rentbill/
 ├── server/
 │   ├── package.json
 │   ├── .env.example             # 环境变量模板（.env 不入库，请自行复制修改）
-│   ├── assets/placeholder-qr.png# 占位收款码（启动时复制到 data/uploads/）
-│   ├── data/                    # SQLite 文件、上传的收款码、日志（git 忽略）
+│   ├── assets/placeholder-qr.png# 占位收款码（通过 /assets/placeholder-qr.png 提供）
+│   ├── data/                    # SQLite 文件、日志（git 忽略；收款码已入库不再落盘）
 │   ├── scripts/seed.js          # 演示种子数据（可重复执行；--reset 重置）
 │   └── src/
 │       ├── db.js                # SQLite / MySQL 双驱动适配 + 建表 DDL + 幂等补列/补索引 + withTransaction 事务封装 + 账单去重唯一索引
@@ -50,12 +50,12 @@ rentbill/
 │       ├── pdf.js               # 抄表公示 HTML 渲染 + PDF/图片导出
 │       ├── scripts/html2pdf.py  # WeasyPrint HTML → PDF
 │       ├── scripts/html2image.py# HTML → 图片（底部留白裁剪 / 多页打包 ZIP）
-│       └── index.js             # Express 入口：全部路由、图片上传、静态托管、错误处理
+│       └── index.js             # Express 入口：全部路由、收款码 DataURL 校验入库、静态托管、错误处理
 └── client/
     ├── package.json
     ├── index.html
     ├── test/e2e.mjs             # Playwright 端到端回归测试（109 断言）
-    ├── vite.config.js           # 开发代理 /api、/uploads → 127.0.0.1:3200
+    ├── vite.config.js           # 开发代理 /api、/assets → 127.0.0.1:3200
     └── src/
         ├── main.js / router.js / App.vue / api.js / store.js / toast.js / billImage.js
         ├── style.css            # 全局样式（移动端优先、电脑端 480px 居中）
@@ -110,7 +110,7 @@ node server/scripts/seed.js
 ### 前端开发模式（可选）
 
 ```bash
-cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/uploads 到 127.0.0.1:3200
+cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/assets 到 127.0.0.1:3200
 ```
 
 ---
@@ -160,7 +160,7 @@ cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/uplo
 1. **首页（工作台）**：顶部当前公寓/房源组（可切换，支持「全部公寓」汇总）；今日收入 / 今日支出、本月收支与净利润（可在「我的」切换显示）、待收金额 / 已收金额 / 欠款笔数；快捷操作：记账、录租客、抄表、生成账单、更多；待办卡片：到期账单（7 天内到期或已逾期）、即将到期合同（30 天内到期）、抄表公示导出入口；最近流水 5 条。
 2. **房源**：顶部筛选「全部 / 在租 / 空置」；搜索房号/租客/电话；新增房间/录入租客；房间卡片显示房源全称、租客姓名、月租金、合同周期、状态标签（在租 / 空置 / 即将到期）；点击进入房间详情：基本信息（房号、租客、租金、电价、水价、合同周期、最近电/水抄表）、当前账期账单状态、历史账单、电表/水表抄表记录，操作按钮「抄表 / 生成账单 / 退租结算 / 编辑 / 删除」。**退租结算**：登记期末电/水表读数 → 生成结算收款账单 → 房间转为空置并清空租客与合同，全程事务保证。
 3. **账单**：顶部切换「收款账单 / 付款账单」；筛选：全部 / 未收（未付）/ 已收（已付），按费用类型、账单来源筛选；汇总条：总计应收 / 待收 / 已收；排序默认「房间排序」（可切到期日）；账单卡片：房号 + 租客、交租日 + 剩余天数、金额、状态标签（待收 / 已收 / 逾期）；「多选」后支持批量生成图片（ZIP）、批量导出 Excel、批量标记已收 / 已付（或取消）、**批量删除**（所有用户可用，只读查看模式仍拦截）；PC/H5 多选工具栏不换行。
-4. **我的**：公寓 / 房源组管理；收款码设置（公寓专属 / 账号全局 / 占位码）；默认电价、默认水价设置；首页净利润显示开关；导出全部账单 Excel、导出抄表清单 Excel、抄表公示导出；**全量备份导出（JSON）与从备份恢复**；修改密码；管理员可见「账号管理」。
+4. **我的**：公寓 / 房源组管理；收款码设置（公寓专属 / 账号全局 / 占位码；上传图片以 base64 DataURL 存数据库，不落盘）；默认电价、默认水价设置；首页净利润显示开关；导出全部账单 Excel、导出抄表清单 Excel、抄表公示导出；**全量备份导出（JSON）与从备份恢复**；修改密码；管理员可见「账号管理」。
 
 ### 抄表模块
 - **单房抄表**：支持「水电都抄 / 只抄电 / 只抄水」三模式，统一输入样式；选择房间后自动带出上期读数与抄录时间（在本期读数上方突出展示），并展示卡片的租客、标准房租、参考单价（水价 / 电价上下两行）；输入本期读数 → 实时计算用量；本期小于上期红色提示并禁止保存；保存后本期读数自动成为下期「上期读数」。
@@ -217,8 +217,8 @@ cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/uplo
 | 表 | 说明 | 主要字段 |
 | --- | --- | --- |
 | `rentbill_users` | 账号 | `id, username, password_hash, role(user/admin/superadmin), cred_version, created_at, updated_at` |
-| `rentbill_settings` | 配置（`user_id=0` 为全局） | `user_id, key, value, updated_at`（`allow_register`、`default_electricity_price`、`default_water_price`、`show_net_profit`、`global_qr_code_path`） |
-| `rentbill_properties` | 公寓 / 房源组 | `id, user_id, name, address, qr_code_path, default_electricity_price, default_water_price, created_at, updated_at` |
+| `rentbill_settings` | 配置（`user_id=0` 为全局） | `user_id, key, value(LONGTEXT), updated_at`（`allow_register`、`default_electricity_price`、`default_water_price`、`show_net_profit`、`global_qr_code_path`，收款码存 base64 DataURL） |
+| `rentbill_properties` | 公寓 / 房源组 | `id, user_id, name, address, qr_code_path(LONGTEXT，base64 DataURL), default_electricity_price, default_water_price, created_at, updated_at` |
 | `rentbill_rooms` | 房间 | `id, user_id, property_id, room_no, tenant_name, tenant_phone, base_rent_cents, electricity_price, water_price, contract_start, contract_end, status(rented/vacant), created_at, updated_at` |
 | `rentbill_meter_readings` | 电表抄表记录 | `id, user_id, property_id, room_id, period_start, period_end, previous_reading, current_reading, usage, electricity_price, reading_date, created_at` |
 | `rentbill_water_readings` | 水表抄表记录 | `id, user_id, property_id, room_id, period_start, period_end, previous_reading, current_reading, water_price, reading_date, note, created_at` |
@@ -264,7 +264,7 @@ cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/uplo
 - 报表导出：`GET /api/reports/bills.xlsx`、`GET /api/reports/meter-template.xlsx`、`GET /api/reports/meter-sheet.pdf`、`GET /api/reports/meter-sheet.image`
 - 备份恢复：`GET /api/backup/export`、`POST /api/backup/restore`
 - 管理员（需 `realRole=admin/superadmin`）：`GET|POST /api/admin/users`、`PUT|DELETE /api/admin/users/:id`、`GET|PUT /api/admin/settings`、`POST /api/admin/users/:id/impersonate`（需 superadmin）、`POST /api/admin/stop-impersonate`
-- 静态：`/uploads/*`（收款码图片）、其余路径回退 `client/dist/index.html`
+- 静态：`/assets/placeholder-qr.png`（内置占位收款码）、其余路径回退 `client/dist/index.html`
 
 统一响应：`{ "ok": true, "data": ... }` 或 `{ "ok": false, "code": "...", "error": "中文提示" }`；重复收款账单冲突返回 `409 BILL_DUPLICATE`。除 `/api/auth/*` 外全部需要登录，只读查看模式拦截所有非 GET 写操作（退出只读除外）。
 
@@ -309,7 +309,7 @@ cd client && npm run dev     # http://127.0.0.1:5173，自动代理 /api、/uplo
    [Install]
    WantedBy=multi-user.target
    ```
-7. 持久化与备份：`server/data/uploads/` 存上传的收款码图片（请纳入备份/持久卷）；MySQL 库 `rentbill` 定时 `mysqldump`；也可在「我的 → 备份与恢复」导出全量 JSON 备份 / 一键恢复。
+7. 持久化与备份：上传的收款码以 base64 DataURL 直接存入 MySQL（`rentbill_settings.value` 全局码、`rentbill_properties.qr_code_path` 公寓码，均为 `LONGTEXT`），随数据库备份一并保存，无需单独备份上传目录；MySQL 库 `rentbill` 定时 `mysqldump`；也可在「我的 → 备份与恢复」导出全量 JSON 备份 / 一键恢复。
 8. 安全提醒：`server/.env` 含密钥与数据库密码，**不要提交 git**；`client/dist` 为构建产物，CI 重新 `npm run build` 即可；`AUTH_SECRET` 务必配置为随机长串，否则重启后登录态失效。
 
 ---

@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { initDb, db } from './db.js';
 import * as svc from './service.js';
@@ -23,15 +22,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.resolve(rootDir, '../client/dist');
 const assetsDir = path.resolve(rootDir, 'assets');
-const uploadDir = path.resolve(rootDir, 'data/uploads');
 const PORT = Number(process.env.PORT || 3200);
 const HOST = process.env.HOST || '0.0.0.0';
-
-fs.mkdirSync(uploadDir, { recursive: true });
-const placeholderSrc = path.join(assetsDir, 'placeholder-qr.png');
-if (fs.existsSync(placeholderSrc) && !fs.existsSync(path.join(uploadDir, 'placeholder-qr.png'))) {
-  fs.copyFileSync(placeholderSrc, path.join(uploadDir, 'placeholder-qr.png'));
-}
 
 const dialect = await initDb();
 const seeded = await ensureSeedAccounts();
@@ -39,7 +31,8 @@ const seeded = await ensureSeedAccounts();
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '8mb' }));
-app.use('/uploads', express.static(uploadDir, { maxAge: '7d' }));
+// 仅占位收款码等内置静态资源；用户上传的收款码以 base64 DataURL 存数据库，不再落盘
+app.use('/assets', express.static(assetsDir, { maxAge: '7d' }));
 
 const api = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -50,16 +43,15 @@ function issueLogin(res, user) {
   return { token, user: publicUser(user), expiresIn: TOKEN_TTL };
 }
 
-function saveBase64Image(dataUrl) {
+// 校验并规范化收款码 DataURL，直接返回可存入数据库的 base64 字符串（不写文件）
+function normalizeQrDataUrl(dataUrl) {
   const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
   if (!m) throw new HttpError(400, '请上传 PNG / JPG / WEBP 格式的收款码图片');
-  const buf = Buffer.from(m[2].replace(/\s/g, ''), 'base64');
+  const base64 = m[2].replace(/\s/g, '');
+  const buf = Buffer.from(base64, 'base64');
   if (buf.length < 16) throw new HttpError(400, '图片内容无效');
   if (buf.length > 3 * 1024 * 1024) throw new HttpError(400, '图片大小不能超过 3MB');
-  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
-  const name = `qr-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(uploadDir, name), buf);
-  return '/uploads/' + name;
+  return `data:image/${m[1]};base64,${base64}`;
 }
 
 /* ===================== 登录 / 注册（公开） ===================== */
@@ -157,8 +149,8 @@ api.post('/settings/password', wrap(async (req, res) => {
 }));
 
 api.post('/settings/qr', wrap(async (req, res) => {
-  const qrPath = saveBase64Image((req.body || {}).image);
-  const data = await svc.updateGlobalQr(req.user.id, qrPath);
+  const qrDataUrl = normalizeQrDataUrl((req.body || {}).image);
+  const data = await svc.updateGlobalQr(req.user.id, qrDataUrl);
   res.json({ ok: true, data });
 }));
 
@@ -176,8 +168,8 @@ api.delete('/properties/:id', wrap(async (req, res) => {
   res.json({ ok: true, data: await svc.deleteProperty(Number(req.params.id), req.user.id) });
 }));
 api.post('/properties/:id/qr', wrap(async (req, res) => {
-  const qrPath = saveBase64Image((req.body || {}).image);
-  res.json({ ok: true, data: await svc.updatePropertyQr(Number(req.params.id), req.user.id, qrPath) });
+  const qrDataUrl = normalizeQrDataUrl((req.body || {}).image);
+  res.json({ ok: true, data: await svc.updatePropertyQr(Number(req.params.id), req.user.id, qrDataUrl) });
 }));
 
 /* ===================== 房间 ===================== */
@@ -436,7 +428,7 @@ app.use('/api', (req, res) => res.status(404).json({ ok: false, error: '接口�
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir, { index: false, maxAge: '1h' }));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    if (req.path.startsWith('/api') || req.path.startsWith('/assets') || req.path.startsWith('/uploads')) return next();
     res.sendFile(path.join(distDir, 'index.html'));
   });
 } else {

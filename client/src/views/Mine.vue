@@ -304,7 +304,7 @@ const roleLabel = computed(() => {
   if (r === 'admin') return '普通管理员 · 可只读查看账号数据';
   return '普通账号 · 数据独立仅自己可见';
 });
-const placeholderQr = '/uploads/placeholder-qr.png';
+const placeholderQr = '/assets/placeholder-qr.png';
 
 const showPropForm = ref(false);
 const propEditId = ref(0);

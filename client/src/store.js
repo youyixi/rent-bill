@@ -7,7 +7,7 @@ export const store = reactive({
   properties: [],
   propertiesLoaded: false,
   propertyId: 0, // 0 = 全部公寓
-  settings: { defaultElectricityPrice: 1.2, defaultWaterPrice: 5, globalQrCodePath: '', showNetProfit: true, placeholderQr: '/uploads/placeholder-qr.png' },
+  settings: { defaultElectricityPrice: 1.2, defaultWaterPrice: 5, globalQrCodePath: '', showNetProfit: true, placeholderQr: '/assets/placeholder-qr.png' },
 });
 
 const PROP_KEY = 'rb_property';

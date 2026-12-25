@@ -154,7 +154,7 @@ export async function getUserSettings(userId) {
     defaultWaterPrice: Number(waterRaw) > 0 ? Number(waterRaw) : 5,
     globalQrCodePath: qr,
     showNetProfit: npRaw !== '0',
-    placeholderQr: '/uploads/placeholder-qr.png',
+    placeholderQr: '/assets/placeholder-qr.png',
   };
 }
 
@@ -166,7 +166,7 @@ function resolvePrice(roomVal, propVal, accountDefault, fallback) {
   if (accountDefault != null && Number(accountDefault) > 0) return round2(Number(accountDefault));
   return round2(fallback);
 }
-function resolveQr(propQr, globalQr, fallback = '/uploads/placeholder-qr.png') {
+function resolveQr(propQr, globalQr, fallback = '/assets/placeholder-qr.png') {
   return propQr || globalQr || fallback;
 }
 

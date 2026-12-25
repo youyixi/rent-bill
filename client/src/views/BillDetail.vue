@@ -122,7 +122,7 @@
 
             <!-- 卡片6：收款二维码 -->
             <div v-if="bill.bill_type !== 'payable'" class="bp-card">
-              <img class="bp-qr-img" :src="bill.qr_code_path || '/uploads/placeholder-qr.png'" alt="收款二维码" crossorigin="anonymous" />
+              <img class="bp-qr-img" :src="bill.qr_code_path || '/assets/placeholder-qr.png'" alt="收款二维码" crossorigin="anonymous" />
               <div class="bp-qr-tip">长按识别二维码，完成支付</div>
             </div>
           </div>

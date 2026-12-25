@@ -289,7 +289,7 @@ const MYSQL_DDL = [
   `CREATE TABLE IF NOT EXISTS rentbill_settings (
     user_id INT NOT NULL DEFAULT 0,
     \`key\` VARCHAR(64) NOT NULL,
-    value VARCHAR(1024) NOT NULL,
+    value LONGTEXT NOT NULL,
     updated_at VARCHAR(19) NOT NULL,
     PRIMARY KEY (user_id, \`key\`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -298,7 +298,7 @@ const MYSQL_DDL = [
     user_id INT NOT NULL,
     name VARCHAR(120) NOT NULL,
     address VARCHAR(255) NULL,
-    qr_code_path VARCHAR(255) NULL,
+    qr_code_path LONGTEXT NULL,
     default_electricity_price DOUBLE NOT NULL DEFAULT 1.2,
     default_water_price DOUBLE NOT NULL DEFAULT 5.0,
     created_at VARCHAR(19) NOT NULL,
@@ -486,6 +486,22 @@ export async function initDb() {
     for (const [col, def] of cols) {
       if (!(await columnExists(table, col))) {
         await adapter.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    }
+  }
+  // 收款码改为 base64 DataURL 直接存库：把线上既有表的 VARCHAR 幂等扩容为 LONGTEXT
+  if (isMy) {
+    const upgrades = [
+      ['rentbill_settings', 'value', 'longtext', '`value` LONGTEXT NOT NULL'],
+      ['rentbill_properties', 'qr_code_path', 'longtext', '`qr_code_path` LONGTEXT NULL'],
+    ];
+    for (const [table, col, expectedType, modifyDef] of upgrades) {
+      const r = await adapter.get(
+        'SELECT DATA_TYPE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
+        [table, col]
+      );
+      if (r && String(r.DATA_TYPE).toLowerCase() !== expectedType) {
+        await adapter.exec(`ALTER TABLE ${table} MODIFY COLUMN ${modifyDef}`);
       }
     }
   }
