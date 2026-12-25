@@ -19,44 +19,187 @@ const txStore = new AsyncLocalStorage();
 
 if (client === 'mysql') {
   const mysql = await import('mysql2/promise');
-  const pool = mysql.createPool({
-    host: process.env.MYSQL_HOST || '127.0.0.1',
-    port: Number(process.env.MYSQL_PORT || 3306),
+  const net = await import('node:net');
+  const http = await import('node:http');
+  const https = await import('node:https');
+
+  const mysqlHost = process.env.MYSQL_HOST || '127.0.0.1';
+  const mysqlPort = Number(process.env.MYSQL_PORT || 3306);
+  const proxyUrl = String(process.env.MYSQL_PROXY_URL || '').trim();
+  // direct：强制直连；proxy：强制走 HTTP 代理隧道；auto（默认）：先探测直连，不通再走代理
+  const netMode = String(process.env.MYSQL_NET_MODE || 'auto').toLowerCase();
+  const connectTimeout = Number(process.env.MYSQL_CONNECT_TIMEOUT_MS || 8000);
+
+  const connectionConfig = {
+    host: mysqlHost,
+    port: mysqlPort,
     user: process.env.MYSQL_USER || 'root',
     password: process.env.MYSQL_PASSWORD || '',
     database: process.env.MYSQL_DATABASE || 'rentbill',
-    waitForConnections: true,
-    connectionLimit: 10,
     charset: 'utf8mb4',
     supportBigNumbers: true,
     bigNumberStrings: false,
     dateStrings: true,
     // MySQL 8.x 默认 caching_sha2_password；未启用 TLS 时允许获取服务端公钥
     allowPublicKeyRetrieval: true,
+    connectTimeout,
+  };
+
+  // 直连探测：部分沙箱 / 容器只能通过 HTTP 代理访问外部 MySQL 端口
+  const tcpReachable = () => new Promise((resolve) => {
+    const sock = net.connect({ host: mysqlHost, port: mysqlPort });
+    const finish = (ok) => { sock.destroy(); resolve(ok); };
+    sock.setTimeout(connectTimeout, () => finish(false));
+    sock.once('connect', () => finish(true));
+    sock.once('error', () => finish(false));
   });
 
-  const executor = () => (txStore.getStore() || pool);
+  // 用 HTTP CONNECT 打通到 MySQL 端口的 TCP 隧道，再把 socket 交给 mysql2 当作 stream
+  const openTunnel = () => new Promise((resolve, reject) => {
+    const u = new URL(proxyUrl);
+    const secure = u.protocol === 'https:';
+    const target = `${mysqlHost}:${mysqlPort}`;
+    const req = (secure ? https : http).request({
+      host: u.hostname,
+      port: Number(u.port) || (secure ? 443 : 80),
+      method: 'CONNECT',
+      path: target,
+      headers: { Host: target },
+      auth: u.username ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password || '')}` : undefined,
+      timeout: connectTimeout,
+    });
+    req.once('connect', (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        reject(new Error(`代理 CONNECT 失败：HTTP ${res.statusCode}`));
+        return;
+      }
+      socket.setNoDelay(true);
+      resolve(socket);
+    });
+    req.once('timeout', () => req.destroy(new Error('代理 CONNECT 超时')));
+    req.once('error', reject);
+    req.end();
+  });
+
+  // 隧道模式：只有一条 TCP 流，用互斥锁串行化所有语句，保证事务不会相互穿插
+  function createTunnelRunner() {
+    const lostCodes = new Set(['PROTOCOL_CONNECTION_LOST', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'PROTOCOL_SEQUENCE_TIMEOUT']);
+    let conn = null;
+    let tail = Promise.resolve();
+
+    function lock() {
+      const prev = tail;
+      let release;
+      tail = new Promise((r) => { release = r; });
+      return prev.then(() => release);
+    }
+
+    async function connect() {
+      const socket = await openTunnel();
+      const c = await mysql.createConnection({ ...connectionConfig, stream: socket });
+      // 连接断开后置空，下一次使用会重新建隧道
+      const drop = () => { if (conn === c) conn = null; };
+      c.on('error', drop);
+      c.on('end', drop);
+      return c;
+    }
+
+    async function getConn() {
+      if (!conn) conn = await connect();
+      return conn;
+    }
+
+    async function queryWithRetry(sql, params) {
+      try {
+        return await (await getConn()).query(sql, params);
+      } catch (e) {
+        if (!lostCodes.has(e && e.code)) throw e;
+        conn = null; // 连接已失效：重连后重试一次
+        return await (await getConn()).query(sql, params);
+      }
+    }
+
+    return {
+      mode: 'proxy',
+      async query(sql, params) {
+        const release = await lock();
+        try {
+          return await queryWithRetry(sql, params);
+        } finally {
+          release();
+        }
+      },
+      async acquire() {
+        const release = await lock();
+        try {
+          const c = await getConn();
+          return {
+            query: (sql, params) => c.query(sql, params),
+            beginTransaction: () => c.beginTransaction(),
+            commit: () => c.commit(),
+            rollback: () => c.rollback(),
+            release,
+          };
+        } catch (e) {
+          release();
+          throw e;
+        }
+      },
+      async close() {
+        const c = conn;
+        conn = null;
+        if (c) { try { await c.end(); } catch (_) { /* ignore */ } }
+      },
+    };
+  }
+
+  let runner;
+  if (netMode === 'proxy' || (netMode === 'auto' && proxyUrl && !(await tcpReachable()))) {
+    if (!proxyUrl) throw new Error('MYSQL_NET_MODE=proxy 时必须同时配置 MYSQL_PROXY_URL');
+    runner = createTunnelRunner();
+  } else {
+    const pool = mysql.createPool({
+      ...connectionConfig,
+      waitForConnections: true,
+      connectionLimit: Number(process.env.MYSQL_CONNECTION_LIMIT || 10),
+    });
+    runner = {
+      mode: 'direct',
+      query: (sql, params) => pool.query(sql, params),
+      acquire: () => pool.getConnection(),
+      close: () => pool.end(),
+    };
+  }
+
+  // 事务内复用事务连接；事务外走 runner（直连池或隧道串行队列）
+  const execQuery = (sql, params) => {
+    const tx = txStore.getStore();
+    return tx ? tx.query(sql, params) : runner.query(sql, params);
+  };
+
   adapter = {
     dialect: 'mysql',
+    net: { mode: runner.mode, host: mysqlHost, port: mysqlPort },
     async all(sql, params = []) {
-      const [rows] = await executor().query(sql, params);
+      const [rows] = await execQuery(sql, params);
       return rows;
     },
     async get(sql, params = []) {
-      const [rows] = await executor().query(sql, params);
+      const [rows] = await execQuery(sql, params);
       return rows[0] || null;
     },
     async run(sql, params = []) {
-      const [res] = await executor().query(sql, params);
+      const [res] = await execQuery(sql, params);
       return { id: Number(res.insertId) || 0, changes: Number(res.affectedRows) || 0 };
     },
     async exec(sql) {
-      await executor().query(sql);
+      await execQuery(sql);
     },
     async withTransaction(fn) {
       const existing = txStore.getStore();
       if (existing) return fn(); // 嵌套复用外层事务连接
-      const conn = await pool.getConnection();
+      const conn = await runner.acquire();
       try {
         await conn.beginTransaction();
         const result = await txStore.run(conn, fn);
@@ -70,7 +213,7 @@ if (client === 'mysql') {
       }
     },
     async close() {
-      await pool.end();
+      await runner.close();
     },
   };
 } else {

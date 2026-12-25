@@ -451,7 +451,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`[RentBill] listening on http://${HOST}:${PORT} (db: ${dialect}, seed admin: ${seeded.admin}, demo user: ${seeded.demo})`);
+  console.log(`[RentBill] listening on http://${HOST}:${PORT} (db: ${dialect}${db.net ? `/${db.net.mode}` : ''}, seed admin: ${seeded.admin}, demo user: ${seeded.demo})`);
 });
 
 function shutdown() {
