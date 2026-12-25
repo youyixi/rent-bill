@@ -23,7 +23,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.resolve(rootDir, '../client/dist');
 const assetsDir = path.resolve(rootDir, 'assets');
-const uploadDir = path.resolve(rootDir, 'data/uploads');
+// 运行时生成的文件（上传的收款码等）目录：容器部署时用 RB_DATA_DIR 指向可写目录
+const dataDir = process.env.RB_DATA_DIR ? path.resolve(process.env.RB_DATA_DIR) : path.resolve(rootDir, 'data');
+const uploadDir = path.join(dataDir, 'uploads');
 const PORT = Number(process.env.PORT || 3200);
 const HOST = process.env.HOST || '0.0.0.0';
 
@@ -459,7 +461,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`[RentBill] listening on http://${HOST}:${PORT} (db: ${dialect}, seed admin: ${seeded.admin}, demo user: ${seeded.demo})`);
+  console.log(`[RentBill] listening on http://${HOST}:${PORT} (db: ${dialect}${db.net ? `/${db.net.mode}` : ''}, data: ${dataDir}, seed admin: ${seeded.admin}, demo user: ${seeded.demo})`);
 });
 
 function shutdown() {
